@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>日志SQL提取工具</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+    <div class="container">
+        <header class="header">
+            <h1>🔍 日志SQL提取工具</h1>
+            <div class="header-actions">
+                <button id="clearAllBtn" class="btn btn-secondary">清空全部</button>
+                <button id="exportBtn" class="btn btn-primary">导出SQL文件</button>
+            </div>
+        </header>
+
+        <main class="main-content">
+            <div class="panel input-panel">
+                <div class="panel-header">
+                    <h3>📝 日志输入</h3>
+                    <div class="file-upload">
+                        <label for="fileInput" class="btn btn-small btn-secondary">
+                            📁 上传文件
+                        </label>
+                        <input type="file" id="fileInput" multiple accept=".txt,.log" style="display: none;">
+                    </div>
+                </div>
+                <textarea id="logInput" placeholder="粘贴日志内容或上传文件..."
+                    spellcheck="false"></textarea>
+                <div class="panel-footer">
+                    <span id="charCount">0 字符</span>
+                    <span id="fileInfo"></span>
+                </div>
+            </div>
+
+            <div class="panel config-panel">
+                <div class="panel-header">
+                    <h3>⚙️ 提取配置</h3>
+                </div>
+
+                <div class="config-section">
+                    <label class="config-label">提取模式</label>
+                    <div class="mode-tabs">
+                        <button class="mode-tab active" data-mode="manual">规则模式</button>
+                        <button class="mode-tab" data-mode="ai">AI模式</button>
+                    </div>
+                </div>
+
+                <div id="manualConfig" class="config-content">
+                    <div class="config-section">
+                        <label class="config-label">
+                            匹配前缀集合
+                            <span class="tooltip" title="仅保留包含任一前缀的日志片段，逗号分隔">ⓘ</span>
+                        </label>
+                        <input type="text" id="matchPrefixes"
+                            value="Logic SQL:,Actual SQL:,:::"
+                            placeholder="Logic SQL:,Actual SQL:,:::">
+                    </div>
+
+                    <div class="config-section">
+                        <label class="config-label">SQL开始前缀</label>
+                        <input type="text" id="sqlStartPrefix" placeholder="">
+                    </div>
+
+                    <div class="config-section">
+                        <label class="config-label">参数前缀</label>
+                        <input type="text" id="paramPrefix" placeholder=":::">
+                    </div>
+
+                    <div class="config-section">
+                        <label class="config-label">冗余过滤词</label>
+                        <input type="text" id="stopWords" placeholder="">
+                    </div>
+
+                    <div class="config-row">
+                        <div class="config-item">
+                            <label class="config-label">
+                                <input type="checkbox" id="enableParamReplace" checked>
+                                参数补全
+                            </label>
+                        </div>
+                        <div class="config-item">
+                            <label class="config-label">
+                                <input type="checkbox" id="enableDeduplicate">
+                                结果去重
+                            </label>
+                        </div>
+                        <div class="config-item">
+                            <label class="config-label">
+                                <input type="checkbox" id="enableAIFallback" checked>
+                                AI失败自动降级
+                            </label>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="aiConfig" class="config-content" style="display: none;">
+                    <div class="config-section">
+                        <label class="config-label">API Key</label>
+                        <input type="password" id="openaiApiKey" placeholder="sk-...">
+                    </div>
+
+                    <div class="config-section">
+                        <label class="config-label">Base URL</label>
+                        <input type="text" id="openaiBaseUrl" value="https://api.openai.com/v1">
+                    </div>
+
+                    <div class="config-section">
+                        <label class="config-label">Model</label>
+                        <input type="text" id="openaiModel" value="gpt-3.5-turbo">
+                    </div>
+
+                    <div class="config-section">
+                        <button id="testConnectionBtn" class="btn btn-small btn-secondary">
+                            测试连接
+                        </button>
+                        <span id="connectionStatus"></span>
+                    </div>
+                </div>
+
+                <div class="config-section">
+                    <button id="extractBtn" class="btn btn-primary btn-large btn-full">
+                        🚀 开始提取
+                    </button>
+                </div>
+
+                <div id="progressBar" class="progress-bar" style="display: none;">
+                    <div class="progress-fill"></div>
+                </div>
+            </div>
+
+            <div class="panel output-panel">
+                <div class="panel-header">
+                    <h3>📋 提取结果</h3>
+                    <div class="output-actions">
+                        <button id="copyAllBtn" class="btn btn-small btn-secondary">
+                            📋 复制全部
+                        </button>
+                        <button id="formatAllBtn" class="btn btn-small btn-secondary">
+                            ✨ 格式化全部
+                        </button>
+                    </div>
+                </div>
+                <div id="outputContainer" class="output-container">
+                    <div class="empty-state">
+                        <div class="empty-icon">🎯</div>
+                        <p>暂无提取结果</p>
+                        <p class="empty-hint">配置规则后点击"开始提取"</p>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <div id="toast" class="toast"></div>
+
+    <script src="/static/js/app.js"></script>
+</body>
+</html>
