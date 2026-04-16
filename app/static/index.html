@@ -191,7 +191,7 @@
             margin-bottom: 16px;
         }
 
-        .mode-btn {
+        .mode-tab {
             flex: 1;
             padding: 10px;
             border: none;
@@ -204,7 +204,7 @@
             transition: all 0.2s;
         }
 
-        .mode-btn.active {
+        .mode-tab.active {
             background: white;
             color: #374151;
             box-shadow: 0 1px 3px rgba(0,0,0,0.1);
@@ -531,10 +531,10 @@
             <div class="panel-title">⚙️ 模式配置</div>
             
             <div class="mode-selector">
-                <button class="mode-btn active" data-mode="manual" onclick="switchMode('manual')">
+                <button class="mode-tab active" data-mode="manual">
                     🔧 手动规则
                 </button>
-                <button class="mode-btn" data-mode="ai" onclick="switchMode('ai')">
+                <button class="mode-tab" data-mode="ai">
                     🤖 AI自动
                 </button>
             </div>
