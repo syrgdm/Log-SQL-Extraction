@@ -5,20 +5,24 @@ AI客户端模块
 - 限流 + 超时 + 重试机制
 - 自动降级到规则模式
 - Prompt Injection防护
+- 完整的请求/响应日志记录
 """
 import json
 import time
 import re
+import uuid
+import traceback
 from typing import List, Dict, Any, Optional
 import requests
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
+from app.modules.ai_logger import ai_logger
+
 
 class AIClient:
     """AI客户端 - 负责与OpenAI API交互，提取SQL"""
 
-    # 高鲁棒性系统Prompt
     SYSTEM_PROMPT = """
 你是专业的日志SQL提取专家，专门从复杂日志中精准提取SQL语句。
 
@@ -107,11 +111,9 @@ class AIClient:
         Prompt Injection防护
         移除可能的注入指令
         """
-        # 移除可能的系统指令
         text = re.sub(r'(?i)\b(ignore|forget|disregard)\s+(above|previous|all)\s+instructions?\b', '', text)
         text = re.sub(r'(?i)\byou are now\b', '', text)
         text = re.sub(r'(?i)\bact as\b', '', text)
-        # 截断过长文本
         if len(text) > 8000:
             text = text[:8000] + "..."
         return text
@@ -124,6 +126,8 @@ class AIClient:
         Returns:
             AI提取结果
         """
+        request_id = str(uuid.uuid4())[:8]
+
         if not self.api_key:
             return {
                 'success': False,
@@ -135,10 +139,38 @@ class AIClient:
         if not log_content or not log_content.strip():
             return {'success': True, 'results': []}
 
+        start_time = time.time()
+
         try:
             self._check_rate_limit()
 
             sanitized_content = self._sanitize_prompt(log_content)
+
+            messages = [
+                {"role": "system", "content": self.SYSTEM_PROMPT},
+                {"role": "user", "content": f"请提取以下日志中的SQL语句：\n{sanitized_content}"}
+            ]
+
+            request_payload = {
+                "model": self.model,
+                "temperature": self.temperature,
+                "max_tokens": self.max_tokens,
+                "messages": messages,
+                "response_format": {"type": "json_object"}
+            }
+
+            ai_logger.log_request(
+                request_id=request_id,
+                model=self.model,
+                base_url=self.base_url,
+                messages=messages,
+                temperature=self.temperature,
+                max_tokens=self.max_tokens,
+                extra={
+                    'log_content_length': len(log_content),
+                    'sanitized_content_length': len(sanitized_content)
+                }
+            )
 
             response = self.session.post(
                 f"{self.base_url}/chat/completions",
@@ -146,46 +178,191 @@ class AIClient:
                     "Authorization": f"Bearer {self.api_key}",
                     "Content-Type": "application/json"
                 },
-                json={
-                    "model": self.model,
-                    "temperature": self.temperature,
-                    "max_tokens": self.max_tokens,
-                    "messages": [
-                        {"role": "system", "content": self.SYSTEM_PROMPT},
-                        {"role": "user", "content": f"请提取以下日志中的SQL语句：\n{sanitized_content}"}
-                    ],
-                    "response_format": {"type": "json_object"}
-                },
+                json=request_payload,
                 timeout=self.timeout
             )
+
+            latency_ms = (time.time() - start_time) * 1000
+            status_code = response.status_code
 
             response.raise_for_status()
             data = response.json()
             content = data['choices'][0]['message']['content']
 
+            usage = data.get('usage', {})
+            if usage:
+                usage = {
+                    'prompt_tokens': usage.get('prompt_tokens', 0),
+                    'completion_tokens': usage.get('completion_tokens', 0),
+                    'total_tokens': usage.get('total_tokens', 0)
+                }
+
+            ai_logger.log_response(
+                request_id=request_id,
+                model=self.model,
+                status_code=status_code,
+                response_data=data,
+                content=content,
+                usage=usage,
+                latency_ms=latency_ms
+            )
+
             result = json.loads(content)
             result['fallback'] = False
+            result['request_id'] = request_id
             return result
 
-        except Exception as e:
-            # AI调用失败时自动降级
+        except json.JSONDecodeError as e:
+            latency_ms = (time.time() - start_time) * 1000
+            error_msg = f'JSON解析错误: {str(e)}'
+            ai_logger.log_error(
+                request_id=request_id,
+                error_type='JSONDecodeError',
+                error_message=error_msg,
+                stack_trace=traceback.format_exc()
+            )
+            ai_logger.log_response(
+                request_id=request_id,
+                model=self.model,
+                status_code=500,
+                error=error_msg,
+                latency_ms=latency_ms
+            )
             return {
                 'success': False,
-                'error': str(e),
+                'error': error_msg,
                 'fallback': True,
-                'results': []
+                'results': [],
+                'request_id': request_id
+            }
+
+        except requests.exceptions.HTTPError as e:
+            latency_ms = (time.time() - start_time) * 1000
+            error_msg = f'HTTP错误: {str(e)}'
+            ai_logger.log_error(
+                request_id=request_id,
+                error_type='HTTPError',
+                error_message=error_msg,
+                stack_trace=traceback.format_exc()
+            )
+            ai_logger.log_response(
+                request_id=request_id,
+                model=self.model,
+                status_code=getattr(e.response, 'status_code', 500) if hasattr(e, 'response') else 500,
+                error=error_msg,
+                latency_ms=latency_ms
+            )
+            return {
+                'success': False,
+                'error': error_msg,
+                'fallback': True,
+                'results': [],
+                'request_id': request_id
+            }
+
+        except requests.exceptions.Timeout as e:
+            latency_ms = (time.time() - start_time) * 1000
+            error_msg = f'请求超时: {str(e)}'
+            ai_logger.log_error(
+                request_id=request_id,
+                error_type='Timeout',
+                error_message=error_msg,
+                stack_trace=traceback.format_exc()
+            )
+            ai_logger.log_response(
+                request_id=request_id,
+                model=self.model,
+                status_code=408,
+                error=error_msg,
+                latency_ms=latency_ms
+            )
+            return {
+                'success': False,
+                'error': error_msg,
+                'fallback': True,
+                'results': [],
+                'request_id': request_id
+            }
+
+        except Exception as e:
+            latency_ms = (time.time() - start_time) * 1000
+            error_msg = f'未知错误: {str(e)}'
+            ai_logger.log_error(
+                request_id=request_id,
+                error_type=type(e).__name__,
+                error_message=error_msg,
+                stack_trace=traceback.format_exc()
+            )
+            ai_logger.log_response(
+                request_id=request_id,
+                model=self.model,
+                status_code=500,
+                error=error_msg,
+                latency_ms=latency_ms
+            )
+            return {
+                'success': False,
+                'error': error_msg,
+                'fallback': True,
+                'results': [],
+                'request_id': request_id
             }
 
     def test_connection(self) -> Dict[str, Any]:
         """测试API连接"""
+        request_id = str(uuid.uuid4())[:8]
+        start_time = time.time()
+
         try:
             self._check_rate_limit()
+
+            ai_logger.log_request(
+                request_id=request_id,
+                model=self.model,
+                base_url=self.base_url,
+                messages=[{"role": "system", "content": "Connection test"}],
+                temperature=0,
+                max_tokens=0,
+                extra={'test': True}
+            )
+
             response = self.session.get(
                 f"{self.base_url}/models",
                 headers={"Authorization": f"Bearer {self.api_key}"},
                 timeout=10
             )
+
+            latency_ms = (time.time() - start_time) * 1000
+            status_code = response.status_code
+
             response.raise_for_status()
+
+            ai_logger.log_response(
+                request_id=request_id,
+                model=self.model,
+                status_code=status_code,
+                latency_ms=latency_ms
+            )
+
             return {'success': True, 'message': 'API connection successful'}
+
         except Exception as e:
-            return {'success': False, 'error': str(e)}
+            latency_ms = (time.time() - start_time) * 1000
+            error_msg = str(e)
+
+            ai_logger.log_error(
+                request_id=request_id,
+                error_type=type(e).__name__,
+                error_message=error_msg,
+                stack_trace=traceback.format_exc()
+            )
+
+            ai_logger.log_response(
+                request_id=request_id,
+                model=self.model,
+                status_code=500,
+                error=error_msg,
+                latency_ms=latency_ms
+            )
+
+            return {'success': False, 'error': error_msg}

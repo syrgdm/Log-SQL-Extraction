@@ -6,12 +6,15 @@ AI增强解析模块
 2. 日志智能分块策略
 3. 大模型调用与结果后处理
 4. 结果校验与容错处理
+5. 完整的请求/响应日志记录
 """
 import os
 import re
 import json
 import time
 import logging
+import uuid
+import traceback
 from typing import List, Dict, Any, Optional, Tuple
 from pathlib import Path
 import yaml
@@ -19,6 +22,8 @@ import requests
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 import sqlparse
+
+from app.modules.ai_logger import ai_logger
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(
@@ -206,18 +211,24 @@ class AIEnhancer:
         Returns:
             模型返回结果
         """
+        request_id = str(uuid.uuid4())[:8]
+
         if not self.api_key:
             logger.warning("⚠️ API Key 未配置")
             return {
                 'success': False,
                 'error': 'API Key not configured',
                 'fallback': True,
-                'sql_list': []
+                'sql_list': [],
+                'request_id': request_id
             }
 
         logger.info("=" * 80)
         logger.info("🚀 开始调用大模型提取SQL")
         logger.info(f"📝 输入日志长度: {len(log_content)} 字符")
+        logger.info(f"📋 请求ID: {request_id}")
+
+        start_time = time.time()
 
         try:
             self._check_rate_limit()
@@ -227,14 +238,16 @@ class AIEnhancer:
             logger.info(f"📋 System Prompt 长度: {len(system_prompt)} 字符")
             logger.info(f"📋 User Prompt 长度: {len(user_prompt)} 字符")
 
+            messages = [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt}
+            ]
+
             request_payload = {
                 "model": self.model,
                 "temperature": self.prompts.get('temperature', 0.1),
                 "max_tokens": self.prompts.get('max_tokens', 4096),
-                "messages": [
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": user_prompt}
-                ]
+                "messages": messages
             }
 
             if self.prompts.get('enable_json_mode', True):
@@ -243,6 +256,20 @@ class AIEnhancer:
             logger.info(f"📤 请求地址: {self.base_url}/chat/completions")
             logger.info(f"📤 请求模型: {self.model}")
             logger.debug(f"📤 完整请求 payload:\n{json.dumps(request_payload, ensure_ascii=False, indent=2)}")
+
+            ai_logger.log_request(
+                request_id=request_id,
+                model=self.model,
+                base_url=self.base_url,
+                messages=messages,
+                temperature=self.prompts.get('temperature', 0.1),
+                max_tokens=self.prompts.get('max_tokens', 4096),
+                extra={
+                    'log_content_length': len(log_content),
+                    'chunk_index': getattr(self, '_current_chunk_index', 0),
+                    'total_chunks': getattr(self, '_total_chunks', 1)
+                }
+            )
 
             response = self.session.post(
                 f"{self.base_url}/chat/completions",
@@ -254,7 +281,10 @@ class AIEnhancer:
                 timeout=self.prompts.get('timeout', 60)
             )
 
-            logger.info(f"📥 响应状态码: {response.status_code}")
+            latency_ms = (time.time() - start_time) * 1000
+            status_code = response.status_code
+
+            logger.info(f"📥 响应状态码: {status_code}")
 
             response.raise_for_status()
             data = response.json()
@@ -267,6 +297,24 @@ class AIEnhancer:
             logger.info(f"\n{content}\n")
             logger.info("-" * 60)
 
+            usage = data.get('usage', {})
+            if usage:
+                usage = {
+                    'prompt_tokens': usage.get('prompt_tokens', 0),
+                    'completion_tokens': usage.get('completion_tokens', 0),
+                    'total_tokens': usage.get('total_tokens', 0)
+                }
+
+            ai_logger.log_response(
+                request_id=request_id,
+                model=self.model,
+                status_code=status_code,
+                response_data=data,
+                content=content,
+                usage=usage,
+                latency_ms=latency_ms
+            )
+
             sanitized_content = self._sanitize_response(content)
             logger.info(f"🧹 清洗后内容:\n{sanitized_content}\n")
 
@@ -277,9 +325,16 @@ class AIEnhancer:
             except json.JSONDecodeError as e:
                 logger.error(f"❌ JSON解析失败: {str(e)}")
                 logger.error(f"解析失败的内容: {sanitized_content}")
+                ai_logger.log_error(
+                    request_id=request_id,
+                    error_type='JSONDecodeError',
+                    error_message=str(e),
+                    stack_trace=traceback.format_exc()
+                )
                 raise
 
             validated_result = self._validate_result(result)
+            validated_result['request_id'] = request_id
             logger.info(f"✅ 校验完成，提取到 {len(validated_result.get('sql_list', []))} 条SQL")
             for i, sql in enumerate(validated_result.get('sql_list', [])):
                 logger.info(f"  SQL[{i}]: {sql.get('raw_sql', '')[:80]}... (置信度: {sql.get('confidence', 0)})")
@@ -288,20 +343,94 @@ class AIEnhancer:
             return validated_result
 
         except json.JSONDecodeError as e:
+            latency_ms = (time.time() - start_time) * 1000
+            error_msg = f'JSON parse error: {str(e)}'
             logger.error(f"❌ JSON解析异常: {str(e)}", exc_info=True)
+            ai_logger.log_response(
+                request_id=request_id,
+                model=self.model,
+                status_code=500,
+                error=error_msg,
+                latency_ms=latency_ms
+            )
             return {
                 'success': False,
-                'error': f'JSON parse error: {str(e)}',
+                'error': error_msg,
                 'fallback': True,
-                'sql_list': []
+                'sql_list': [],
+                'request_id': request_id
+            }
+        except requests.exceptions.HTTPError as e:
+            latency_ms = (time.time() - start_time) * 1000
+            error_msg = f'HTTP error: {str(e)}'
+            logger.error(f"❌ HTTP异常: {str(e)}", exc_info=True)
+            ai_logger.log_error(
+                request_id=request_id,
+                error_type='HTTPError',
+                error_message=error_msg,
+                stack_trace=traceback.format_exc()
+            )
+            ai_logger.log_response(
+                request_id=request_id,
+                model=self.model,
+                status_code=getattr(e.response, 'status_code', 500) if hasattr(e, 'response') else 500,
+                error=error_msg,
+                latency_ms=latency_ms
+            )
+            return {
+                'success': False,
+                'error': error_msg,
+                'fallback': True,
+                'sql_list': [],
+                'request_id': request_id
+            }
+        except requests.exceptions.Timeout as e:
+            latency_ms = (time.time() - start_time) * 1000
+            error_msg = f'Request timeout: {str(e)}'
+            logger.error(f"❌ 请求超时: {str(e)}", exc_info=True)
+            ai_logger.log_error(
+                request_id=request_id,
+                error_type='Timeout',
+                error_message=error_msg,
+                stack_trace=traceback.format_exc()
+            )
+            ai_logger.log_response(
+                request_id=request_id,
+                model=self.model,
+                status_code=408,
+                error=error_msg,
+                latency_ms=latency_ms
+            )
+            return {
+                'success': False,
+                'error': error_msg,
+                'fallback': True,
+                'sql_list': [],
+                'request_id': request_id
             }
         except Exception as e:
+            latency_ms = (time.time() - start_time) * 1000
+            error_msg = f'Unknown error: {str(e)}'
             logger.error(f"❌ 大模型调用异常: {str(e)}", exc_info=True)
+            ai_logger.log_error(
+                request_id=request_id,
+                error_type=type(e).__name__,
+                error_message=error_msg,
+                stack_trace=traceback.format_exc()
+            )
+            ai_logger.log_response(
+                request_id=request_id,
+                model=self.model,
+                status_code=500,
+                error=error_msg,
+                latency_ms=latency_ms
+            )
             return {
                 'success': False,
-                'error': str(e),
+                'error': error_msg,
                 'fallback': True,
-                'sql_list': []
+                'sql_list': [],
+                'request_id': request_id
             }
 
     def _validate_result(self, result: Dict[str, Any]) -> Dict[str, Any]:
@@ -456,10 +585,12 @@ class AIEnhancer:
             return {'success': True, 'sql_list': [], 'fallback': False, 'error': None}
 
         chunks = self._split_chunks(log_content)
+        self._total_chunks = len(chunks)
 
         chunk_results = []
         for i, chunk in enumerate(chunks):
             logger.info(f"\n🔄 处理分块 {i+1}/{len(chunks)}")
+            self._current_chunk_index = i
             result = self._call_llm(chunk)
             chunk_results.append(result)
 

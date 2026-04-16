@@ -23,6 +23,7 @@ class LogSQLExtractor {
         document.getElementById('exportBtn').addEventListener('click', () => this.exportSQL());
         document.getElementById('clearAllBtn').addEventListener('click', () => this.clearAll());
         document.getElementById('testConnectionBtn').addEventListener('click', () => this.testConnection());
+        document.getElementById('saveAIConfigBtn').addEventListener('click', () => this.saveAIConfig());
 
         this.addConfigChangeListeners();
     }
@@ -307,6 +308,85 @@ class LogSQLExtractor {
         }, 5000);
     }
 
+    /**
+     * 保存AI配置到localStorage
+     */
+    saveAIConfig() {
+        const config = {
+            mode: this.getCurrentMode(),
+            openaiApiKey: document.getElementById('openaiApiKey').value,
+            openaiBaseUrl: document.getElementById('openaiBaseUrl').value,
+            openaiModel: document.getElementById('openaiModel').value,
+            matchPrefixes: document.getElementById('matchPrefixes').value,
+            sqlStartPrefix: document.getElementById('sqlStartPrefix').value,
+            paramPrefix: document.getElementById('paramPrefix').value,
+            stopWords: document.getElementById('stopWords').value,
+            enableParamReplace: document.getElementById('enableParamReplace').checked,
+            enableDeduplicate: document.getElementById('enableDeduplicate').checked,
+            enableAIFallback: document.getElementById('enableAIFallback').checked
+        };
+
+        localStorage.setItem('aiConfig', JSON.stringify(config));
+
+        const statusEl = document.getElementById('saveConfigStatus');
+        statusEl.textContent = '✓ 配置已保存';
+        statusEl.className = 'success';
+
+        setTimeout(() => {
+            statusEl.textContent = '';
+        }, 3000);
+
+        this.showToast('AI配置已保存', 'success');
+    }
+
+    /**
+     * 从localStorage加载AI配置
+     */
+    loadAIConfig() {
+        try {
+            const saved = localStorage.getItem('aiConfig');
+            if (!saved) return;
+
+            const config = JSON.parse(saved);
+
+            if (config.mode) {
+                this.switchMode(config.mode);
+            }
+            if (config.openaiApiKey) {
+                document.getElementById('openaiApiKey').value = config.openaiApiKey;
+            }
+            if (config.openaiBaseUrl) {
+                document.getElementById('openaiBaseUrl').value = config.openaiBaseUrl;
+            }
+            if (config.openaiModel) {
+                document.getElementById('openaiModel').value = config.openaiModel;
+            }
+            if (config.matchPrefixes !== undefined) {
+                document.getElementById('matchPrefixes').value = config.matchPrefixes;
+            }
+            if (config.sqlStartPrefix !== undefined) {
+                document.getElementById('sqlStartPrefix').value = config.sqlStartPrefix;
+            }
+            if (config.paramPrefix !== undefined) {
+                document.getElementById('paramPrefix').value = config.paramPrefix;
+            }
+            if (config.stopWords !== undefined) {
+                document.getElementById('stopWords').value = config.stopWords;
+            }
+            if (config.enableParamReplace !== undefined) {
+                document.getElementById('enableParamReplace').checked = config.enableParamReplace;
+            }
+            if (config.enableDeduplicate !== undefined) {
+                document.getElementById('enableDeduplicate').checked = config.enableDeduplicate;
+            }
+            if (config.enableAIFallback !== undefined) {
+                document.getElementById('enableAIFallback').checked = config.enableAIFallback;
+            }
+        } catch (e) {
+            console.warn('加载AI配置失败', e);
+        }
+    }
+
     saveToLocalStorage() {
         const data = {
             logContent: document.getElementById('logInput').value,
@@ -317,6 +397,8 @@ class LogSQLExtractor {
     }
 
     loadFromLocalStorage() {
+        this.loadAIConfig();
+
         try {
             const saved = localStorage.getItem('logSqlExtractor');
             if (!saved) return;
@@ -326,21 +408,6 @@ class LogSQLExtractor {
             if (data.logContent) {
                 document.getElementById('logInput').value = data.logContent;
                 this.updateCharCount();
-            }
-
-            if (data.config) {
-                const c = data.config;
-                if (c.mode) this.switchMode(c.mode);
-                if (c.matchPrefixes) document.getElementById('matchPrefixes').value = c.matchPrefixes;
-                if (c.sqlStartPrefix !== undefined) document.getElementById('sqlStartPrefix').value = c.sqlStartPrefix;
-                if (c.paramPrefix !== undefined) document.getElementById('paramPrefix').value = c.paramPrefix;
-                if (c.stopWords !== undefined) document.getElementById('stopWords').value = c.stopWords;
-                if (c.enableParamReplace !== undefined) document.getElementById('enableParamReplace').checked = c.enableParamReplace;
-                if (c.enableDeduplicate !== undefined) document.getElementById('enableDeduplicate').checked = c.enableDeduplicate;
-                if (c.enableAIFallback !== undefined) document.getElementById('enableAIFallback').checked = c.enableAIFallback;
-                if (c.openaiApiKey) document.getElementById('openaiApiKey').value = c.openaiApiKey;
-                if (c.openaiBaseUrl) document.getElementById('openaiBaseUrl').value = c.openaiBaseUrl;
-                if (c.openaiModel) document.getElementById('openaiModel').value = c.openaiModel;
             }
 
             if (data.results && data.results.length > 0) {
