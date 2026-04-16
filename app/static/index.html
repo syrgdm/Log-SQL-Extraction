@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>日志SQL提取工具</title>
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+    <div class="app-container">
+        <!-- 头部 -->
+        <header class="app-header">
+            <h1>📝 日志SQL提取工具</h1>
+            <p>从复杂日志中精准提取SQL语句</p>
+        </header>
+
+        <!-- 主内容区 -->
+        <main class="main-content">
+            <!-- 左栏：输入区 -->
+            <section class="panel input-panel">
+                <div class="panel-header">
+                    <h2>📥 输入区</h2>
+                    <div class="input-tabs">
+                        <button class="tab-btn active" data-tab="text">文本粘贴</button>
+                        <button class="tab-btn" data-tab="file">文件上传</button>
+                    </div>
+                </div>
+                
+                <div class="panel-body">
+                    <!-- 文本输入 -->
+                    <div class="tab-content active" id="text-tab">
+                        <textarea 
+                            id="log-input" 
+                            placeholder="请粘贴日志内容...
+
+示例格式：
+2024-01-01 12:00:00 INFO ShardingSphere-SQL - Logic SQL: SELECT * FROM users WHERE id = ?
+2024-01-01 12:00:00 INFO ShardingSphere-SQL - Actual SQL: ds0 ::: SELECT * FROM users WHERE id = ? ::: [123]"
+                        ></textarea>
+                        <div class="input-stats">
+                            <span id="input-stats">0 字符</span>
+                            <button class="btn btn-secondary" id="clear-btn">清空</button>
+                        </div>
+                    </div>
+                    
+                    <!-- 文件上传 -->
+                    <div class="tab-content" id="file-tab">
+                        <div class="file-upload-area" id="file-upload-area">
+                            <div class="upload-icon">📁</div>
+                            <p>拖拽文件到此处或点击上传</p>
+                            <p class="upload-hint">支持 .txt .log 格式，最大 100MB</p>
+                            <input type="file" id="file-input" accept=".txt,.log">
+                        </div>
+                        <div class="file-info" id="file-info" style="display: none;">
+                            <span id="file-name"></span>
+                            <span id="file-size"></span>
+                            <button class="btn btn-small btn-danger" id="remove-file-btn">移除</button>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 中栏：配置区 -->
+            <section class="panel config-panel">
+                <div class="panel-header">
+                    <h2>⚙️ 提取配置</h2>
+                </div>
+                
+                <div class="panel-body">
+                    <!-- 提取模式 -->
+                    <div class="config-section">
+                        <label class="section-title">提取模式</label>
+                        <div class="mode-selector">
+                            <label class="radio-label">
+                                <input type="radio" name="extract-mode" value="manual" checked>
+                                <span>手动规则模式</span>
+                            </label>
+                            <label class="radio-label">
+                                <input type="radio" name="extract-mode" value="auto">
+                                <span>AI自动模式</span>
+                            </label>
+                        </div>
+                    </div>
+
+                    <!-- 手动规则配置 -->
+                    <div id="manual-config" class="config-section">
+                        <label class="section-title">匹配前缀集合 <span class="required">*</span></label>
+                        <input 
+                            type="text" 
+                            id="match-prefixes" 
+                            value="Logic SQL:,Actual SQL:"
+                            placeholder="多个前缀用逗号分隔"
+                        >
+                        <p class="help-text">用于筛选包含SQL的日志片段</p>
+
+                        <label class="section-title">SQL开始前缀</label>
+                        <input 
+                            type="text" 
+                            id="sql-start-prefix" 
+                            placeholder="如：Logic SQL:"
+                        >
+
+                        <label class="section-title">参数前缀</label>
+                        <input 
+                            type="text" 
+                            id="param-prefix" 
+                            value=":::"
+                            placeholder="如：:::"
+                        >
+
+                        <label class="section-title">冗余过滤词</label>
+                        <input 
+                            type="text" 
+                            id="redundant-filters" 
+                            placeholder="多个词用逗号分隔"
+                        >
+
+                        <label class="section-title">SQL结束标识</label>
+                        <input 
+                            type="text" 
+                            id="sql-end-markers" 
+                            value=";"
+                            placeholder="多个标识用逗号分隔"
+                        >
+
+                        <label class="checkbox-label">
+                            <input type="checkbox" id="enable-param-replace" checked>
+                            <span>启用参数替换</span>
+                        </label>
+                    </div>
+
+                    <!-- AI配置 -->
+                    <div id="ai-config" class="config-section" style="display: none;">
+                        <label class="section-title">OpenAI API Key <span class="required">*</span></label>
+                        <input 
+                            type="password" 
+                            id="ai-api-key" 
+                            placeholder="sk-..."
+                        >
+                        <p class="help-text warning">API Key仅存储在本地浏览器中</p>
+
+                        <label class="section-title">模型</label>
+                        <select id="ai-model">
+                            <option value="gpt-3.5-turbo">GPT-3.5 Turbo</option>
+                            <option value="gpt-4">GPT-4</option>
+                            <option value="gpt-4-turbo">GPT-4 Turbo</option>
+                        </select>
+
+                        <label class="checkbox-label">
+                            <input type="checkbox" id="ai-auto-fallback" checked>
+                            <span>AI失败时自动降级到规则模式</span>
+                        </label>
+                    </div>
+
+                    <!-- 通用选项 -->
+                    <div class="config-section">
+                        <label class="section-title">输出选项</label>
+                        <label class="checkbox-label">
+                            <input type="checkbox" id="enable-deduplication">
+                            <span>启用去重</span>
+                        </label>
+                        <label class="checkbox-label">
+                            <input type="checkbox" id="enable-format" checked>
+                            <span>格式化SQL</span>
+                        </label>
+                    </div>
+
+                    <!-- 操作按钮 -->
+                    <div class="action-buttons">
+                        <button class="btn btn-primary btn-block" id="extract-btn">
+                            🔍 开始提取
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 右栏：输出区 -->
+            <section class="panel output-panel">
+                <div class="panel-header">
+                    <h2>📤 输出区</h2>
+                    <div class="output-actions">
+                        <button class="btn btn-small" id="copy-all-btn" disabled>复制全部</button>
+                        <button class="btn btn-small" id="export-btn" disabled>导出.sql</button>
+                    </div>
+                </div>
+                
+                <div class="panel-body">
+                    <!-- 统计信息 -->
+                    <div class="stats-bar" id="stats-bar" style="display: none;">
+                        <span id="total-count">提取: 0 条</span>
+                        <span id="unique-count">去重: 0 条</span>
+                        <span id="processing-time">耗时: 0ms</span>
+                        <span id="used-mode">模式: -</span>
+                    </div>
+
+                    <!-- 结果列表 -->
+                    <div class="results-container" id="results-container">
+                        <div class="empty-state">
+                            <div class="empty-icon">📝</div>
+                            <p>输入日志并点击"开始提取"</p>
+                            <p class="empty-hint">支持 ShardingSphere、MyBatis 等常见日志格式</p>
+                        </div>
+                    </div>
+                </div>
+            </section>
+        </main>
+
+        <!-- 底部 -->
+        <footer class="app-footer">
+            <p>日志SQL提取工具 v1.0.0 | 支持 AI 自动提取与手动规则提取</p>
+        </footer>
+    </div>
+
+    <!-- 加载遮罩 -->
+    <div class="loading-overlay" id="loading-overlay" style="display: none;">
+        <div class="loading-spinner"></div>
+        <p>正在提取SQL...</p>
+    </div>
+
+    <!-- 提示消息 -->
+    <div class="toast" id="toast"></div>
+
+    <script src="/static/app.js"></script>
+</body>
+</html>
