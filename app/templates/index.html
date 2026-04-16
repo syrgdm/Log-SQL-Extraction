@@ -94,6 +94,16 @@
                             </label>
                         </div>
                     </div>
+
+                    <div class="config-actions">
+                        <button id="saveManualConfigBtn" class="btn btn-small btn-success">
+                            💾 保存配置
+                        </button>
+                        <button id="resetManualConfigBtn" class="btn btn-small btn-secondary">
+                            ↩️ 重置
+                        </button>
+                    </div>
+                    <div id="manualSaveStatus" class="save-status"></div>
                 </div>
 
                 <div id="aiConfig" class="config-content" style="display: none;">
@@ -118,6 +128,16 @@
                         </button>
                         <span id="connectionStatus"></span>
                     </div>
+
+                    <div class="config-actions">
+                        <button id="saveAIConfigBtn" class="btn btn-small btn-success">
+                            💾 保存配置
+                        </button>
+                        <button id="resetAIConfigBtn" class="btn btn-small btn-secondary">
+                            ↩️ 重置
+                        </button>
+                    </div>
+                    <div id="aiSaveStatus" class="save-status"></div>
                 </div>
 
                 <div class="config-section">
