@@ -1,0 +1,641 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>日志SQL提取工具</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            background: #f5f7fa;
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        .header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 12px 24px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+
+        .header h1 {
+            font-size: 20px;
+            font-weight: 600;
+        }
+
+        .header .version {
+            font-size: 12px;
+            opacity: 0.9;
+        }
+
+        .main-container {
+            display: flex;
+            height: calc(100vh - 52px);
+        }
+
+        .panel {
+            padding: 16px;
+            overflow-y: auto;
+        }
+
+        .panel-title {
+            font-size: 14px;
+            font-weight: 600;
+            color: #333;
+            margin-bottom: 12px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .panel-title .badge {
+            background: #e0e7ff;
+            color: #4f46e5;
+            padding: 2px 8px;
+            border-radius: 10px;
+            font-size: 11px;
+            font-weight: 500;
+        }
+
+        .panel-left {
+            width: 33%;
+            background: white;
+            border-right: 1px solid #e2e8f0;
+        }
+
+        .panel-center {
+            width: 28%;
+            background: #f8fafc;
+            border-right: 1px solid #e2e8f0;
+        }
+
+        .panel-right {
+            width: 39%;
+            background: white;
+        }
+
+        textarea {
+            width: 100%;
+            border: 1px solid #d1d5db;
+            border-radius: 8px;
+            padding: 12px;
+            font-family: 'Consolas', 'Monaco', monospace;
+            font-size: 13px;
+            resize: none;
+            background: #fafafa;
+        }
+
+        textarea:focus {
+            outline: none;
+            border-color: #667eea;
+            box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1);
+        }
+
+        #logInput {
+            height: calc(100% - 140px);
+        }
+
+        .file-upload {
+            margin-top: 12px;
+            padding: 12px;
+            border: 2px dashed #d1d5db;
+            border-radius: 8px;
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .file-upload:hover {
+            border-color: #667eea;
+            background: #f0f4ff;
+        }
+
+        .file-upload input {
+            display: none;
+        }
+
+        .file-upload-text {
+            color: #6b7280;
+            font-size: 13px;
+        }
+
+        .btn-group {
+            display: flex;
+            gap: 8px;
+            margin-top: 12px;
+        }
+
+        .btn {
+            padding: 10px 16px;
+            border: none;
+            border-radius: 6px;
+            font-size: 13px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.2s;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .btn-primary {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            flex: 1;
+        }
+
+        .btn-primary:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 4px 12px rgba(102, 126, 234, 0.4);
+        }
+
+        .btn-secondary {
+            background: #f3f4f6;
+            color: #374151;
+        }
+
+        .btn-secondary:hover {
+            background: #e5e7eb;
+        }
+
+        .btn-success {
+            background: #10b981;
+            color: white;
+        }
+
+        .btn-success:hover {
+            background: #059669;
+        }
+
+        .btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+            transform: none !important;
+        }
+
+        .mode-selector {
+            display: flex;
+            background: #e5e7eb;
+            border-radius: 8px;
+            padding: 4px;
+            margin-bottom: 16px;
+        }
+
+        .mode-tab {
+            flex: 1;
+            padding: 10px;
+            border: none;
+            background: transparent;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 13px;
+            font-weight: 500;
+            color: #6b7280;
+            transition: all 0.2s;
+        }
+
+        .mode-tab.active {
+            background: white;
+            color: #374151;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+        }
+
+        .form-group {
+            margin-bottom: 14px;
+        }
+
+        .form-label {
+            display: block;
+            font-size: 12px;
+            font-weight: 600;
+            color: #374151;
+            margin-bottom: 6px;
+        }
+
+        .form-label .tip {
+            font-weight: 400;
+            color: #9ca3af;
+            margin-left: 4px;
+        }
+
+        .form-input {
+            width: 100%;
+            padding: 10px 12px;
+            border: 1px solid #d1d5db;
+            border-radius: 6px;
+            font-size: 13px;
+            background: white;
+        }
+
+        .form-input:focus {
+            outline: none;
+            border-color: #667eea;
+            box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1);
+        }
+
+        .checkbox-group {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 16px;
+            margin-bottom: 16px;
+        }
+
+        .checkbox-item {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            cursor: pointer;
+        }
+
+        .checkbox-item input {
+            cursor: pointer;
+            width: 16px;
+            height: 16px;
+        }
+
+        .checkbox-item label {
+            font-size: 13px;
+            color: #374151;
+            cursor: pointer;
+        }
+
+        .section-divider {
+            border-top: 1px solid #e5e7eb;
+            margin: 16px 0;
+        }
+
+        .sql-item {
+            background: #fafafa;
+            border: 1px solid #e5e7eb;
+            border-radius: 8px;
+            margin-bottom: 12px;
+            overflow: hidden;
+        }
+
+        .sql-item-header {
+            padding: 10px 12px;
+            background: #f3f4f6;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 1px solid #e5e7eb;
+        }
+
+        .sql-item-info {
+            display: flex;
+            gap: 8px;
+            align-items: center;
+        }
+
+        .sql-type-badge {
+            padding: 3px 8px;
+            border-radius: 4px;
+            font-size: 11px;
+            font-weight: 600;
+        }
+
+        .sql-type-logic {
+            background: #dbeafe;
+            color: #1d4ed8;
+        }
+
+        .sql-type-actual {
+            background: #d1fae5;
+            color: #047857;
+        }
+
+        .sql-type-unknown {
+            background: #f3f4f6;
+            color: #6b7280;
+        }
+
+        .sql-item-actions {
+            display: flex;
+            gap: 6px;
+        }
+
+        .btn-icon {
+            padding: 6px 10px;
+            font-size: 12px;
+            border: none;
+            background: white;
+            border: 1px solid #d1d5db;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .btn-icon:hover {
+            background: #f3f4f6;
+            border-color: #9ca3af;
+        }
+
+        .sql-content {
+            padding: 12px;
+            max-height: 300px;
+            overflow-y: auto;
+        }
+
+        .sql-content pre {
+            margin: 0;
+            white-space: pre-wrap;
+            word-wrap: break-word;
+            font-family: 'Consolas', 'Monaco', monospace;
+            font-size: 12px;
+            line-height: 1.6;
+            color: #1f2937;
+        }
+
+        .sql-content code {
+            font-family: inherit;
+        }
+
+        .sql-params {
+            padding: 8px 12px;
+            background: #fffbeb;
+            border-top: 1px solid #fef3c7;
+            font-size: 12px;
+            color: #92400e;
+        }
+
+        .output-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 12px;
+        }
+
+        .output-stats {
+            font-size: 12px;
+            color: #6b7280;
+        }
+
+        .output-actions {
+            display: flex;
+            gap: 8px;
+        }
+
+        .loading {
+            display: none;
+            text-align: center;
+            padding: 40px;
+        }
+
+        .loading.active {
+            display: block;
+        }
+
+        .spinner {
+            width: 40px;
+            height: 40px;
+            border: 3px solid #e5e7eb;
+            border-top-color: #667eea;
+            border-radius: 50%;
+            animation: spin 0.8s linear infinite;
+            margin: 0 auto 12px;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        .toast {
+            position: fixed;
+            bottom: 24px;
+            right: 24px;
+            padding: 12px 20px;
+            border-radius: 8px;
+            font-size: 14px;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.15);
+            transform: translateY(100px);
+            opacity: 0;
+            transition: all 0.3s;
+            z-index: 1000;
+        }
+
+        .toast.active {
+            transform: translateY(0);
+            opacity: 1;
+        }
+
+        .toast-success {
+            background: #10b981;
+            color: white;
+        }
+
+        .toast-error {
+            background: #ef4444;
+            color: white;
+        }
+
+        .toast-info {
+            background: #3b82f6;
+            color: white;
+        }
+
+        .empty-state {
+            text-align: center;
+            padding: 60px 20px;
+            color: #9ca3af;
+        }
+
+        .empty-state-icon {
+            font-size: 48px;
+            margin-bottom: 12px;
+        }
+
+        .warning-box {
+            background: #fffbeb;
+            border: 1px solid #fcd34d;
+            border-radius: 6px;
+            padding: 10px 12px;
+            margin-bottom: 12px;
+            font-size: 12px;
+            color: #92400e;
+        }
+
+        .ai-config {
+            background: #f0fdf4;
+            border: 1px solid #86efac;
+            border-radius: 6px;
+            padding: 12px;
+            margin-bottom: 16px;
+        }
+
+        .ai-config .form-label {
+            color: #166534;
+        }
+
+        .manual-config {
+            background: #eff6ff;
+            border: 1px solid #93c5fd;
+            border-radius: 6px;
+            padding: 12px;
+        }
+
+        .manual-config .form-label {
+            color: #1e40af;
+        }
+
+        @media (max-width: 1200px) {
+            .main-container {
+                flex-direction: column;
+                overflow-y: auto;
+            }
+            .panel-left, .panel-center, .panel-right {
+                width: 100%;
+                height: auto;
+                min-height: 400px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>📋 日志SQL提取工具</h1>
+        <span class="version">v1.0.0</span>
+    </div>
+
+    <div class="main-container">
+        <div class="panel panel-left">
+            <div class="panel-title">
+                📝 日志输入
+                <span class="badge" id="charCount">0 字符</span>
+            </div>
+            <textarea id="logInput" placeholder="在此粘贴日志内容..."></textarea>
+            
+            <div class="file-upload" onclick="document.getElementById('fileInput').click()">
+                <input type="file" id="fileInput" accept=".txt,.log" multiple>
+                <div class="file-upload-text">📁 点击选择文件或拖拽文件到此处</div>
+            </div>
+            
+            <div class="btn-group">
+                <button class="btn btn-primary" id="extractBtn" onclick="extractSQL()">
+                    <span>🚀</span> 提取SQL
+                </button>
+                <button class="btn btn-secondary" onclick="clearInput()">清空</button>
+            </div>
+        </div>
+
+        <div class="panel panel-center">
+            <div class="panel-title">⚙️ 模式配置</div>
+            
+            <div class="mode-selector">
+                <button class="mode-tab active" data-mode="manual">
+                    🔧 手动规则
+                </button>
+                <button class="mode-tab" data-mode="ai">
+                    🤖 AI自动
+                </button>
+            </div>
+
+            <div class="checkbox-group">
+                <div class="checkbox-item">
+                    <input type="checkbox" id="deduplicate">
+                    <label for="deduplicate">去重</label>
+                </div>
+                <div class="checkbox-item">
+                    <input type="checkbox" id="replaceParams">
+                    <label for="replaceParams">参数补全</label>
+                </div>
+                <div class="checkbox-item">
+                    <input type="checkbox" id="formatSql" checked>
+                    <label for="formatSql">格式化</label>
+                </div>
+            </div>
+
+            <div id="aiConfig" class="ai-config" style="display: none;">
+                <div class="form-group">
+                    <label class="form-label">API Key <span class="tip">(仅本地存储)</span></label>
+                    <input type="password" class="form-input" id="aiApiKey" placeholder="sk-...">
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Base URL</label>
+                    <input type="text" class="form-input" id="aiBaseUrl" value="https://api.openai.com/v1">
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Model</label>
+                    <input type="text" class="form-input" id="aiModel" value="gpt-3.5-turbo">
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Temperature</label>
+                    <input type="number" class="form-input" id="aiTemperature" value="0.3" step="0.1" min="0" max="2">
+                </div>
+                <div class="checkbox-group">
+                    <div class="checkbox-item">
+                        <input type="checkbox" id="aiFallback" checked>
+                        <label for="aiFallback">失败时降级为规则模式</label>
+                    </div>
+                </div>
+            </div>
+
+            <div id="manualConfig" class="manual-config">
+                <div class="form-group">
+                    <label class="form-label">
+                        匹配前缀集合 <span class="tip">(逗号分隔)</span>
+                    </label>
+                    <input type="text" class="form-input" id="matchPrefixes" value="Logic SQL:,Actual SQL:">
+                </div>
+                <div class="form-group">
+                    <label class="form-label">SQL开始前缀</label>
+                    <input type="text" class="form-input" id="sqlStartPrefix" placeholder="可选">
+                </div>
+                <div class="form-group">
+                    <label class="form-label">参数前缀</label>
+                    <input type="text" class="form-input" id="paramPrefix" placeholder="可选">
+                </div>
+                <div class="form-group">
+                    <label class="form-label">冗余过滤词 <span class="tip">(逗号分隔)</span></label>
+                    <input type="text" class="form-input" id="filterWords" placeholder="可选">
+                </div>
+                <div class="form-group">
+                    <label class="form-label">SQL结束标识 <span class="tip">(逗号分隔)</span></label>
+                    <input type="text" class="form-input" id="sqlEndMarkers" value=";">
+                </div>
+            </div>
+        </div>
+
+        <div class="panel panel-right">
+            <div class="output-header">
+                <div class="panel-title">
+                    ✨ 提取结果
+                    <span class="badge" id="resultCount">0 条</span>
+                </div>
+                <div class="output-actions">
+                    <button class="btn btn-icon" onclick="copyAll()">📋 全部复制</button>
+                    <button class="btn btn-icon" onclick="exportSQL()">💾 导出</button>
+                </div>
+            </div>
+            
+            <div class="output-stats" id="outputStats"></div>
+            <div id="warningBox"></div>
+            
+            <div class="loading" id="loading">
+                <div class="spinner"></div>
+                <div>正在提取SQL...</div>
+            </div>
+            
+            <div id="outputContent">
+                <div class="empty-state">
+                    <div class="empty-state-icon">📭</div>
+                    <div>请在左侧输入日志后点击"提取SQL"</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="toast" id="toast"></div>
+
+    <script src="app.js"></script>
+</body>
+</html>
