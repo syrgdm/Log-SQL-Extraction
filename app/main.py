@@ -3,6 +3,9 @@ FastAPI主服务
 整合所有模块，提供REST接口
 """
 import os
+import uuid
+import time
+import logging
 from dotenv import load_dotenv
 from fastapi import FastAPI, File, UploadFile, HTTPException, Form
 from fastapi.staticfiles import StaticFiles
@@ -21,8 +24,13 @@ from .modules.ai_client import AIClient
 from .modules.ai_enhancer import AIEnhancer
 from .modules.result_validator import ResultValidator
 from .modules.file_processor import FileProcessor
+from .core.logger import setup_logging, get_ai_logger
 
+# 加载环境变量并设置日志
 load_dotenv()
+setup_logging()
+logger = logging.getLogger(__name__)
+ai_logger = get_ai_logger()
 
 app = FastAPI(title="日志SQL提取工具")
 
@@ -73,13 +81,20 @@ async def parse_log(request: ParseRequest):
     核心接口：解析日志提取SQL
     双引擎策略：规则优先 + AI增强 + AI兜底
     """
+    request_id = str(uuid.uuid4())[:8]
+    start_time = time.time()
+
+    logger.info(f"[{request_id}] 收到解析请求，模式: {request.mode}, 日志长度: {len(request.log_content)} 字符")
+
     try:
         validator = ResultValidator()
 
         manual_results = await _manual_parse(request)
+        logger.info(f"[{request_id}] 手动规则提取完成: {len(manual_results)} 条")
 
         trigger_ai = False
         ai_results = []
+        ai_raw_response = None
 
         if request.enable_ai_fallback and request.openai_api_key:
             ai_enhancer = AIEnhancer(
@@ -89,9 +104,37 @@ async def parse_log(request: ParseRequest):
             )
 
             trigger_ai = ai_enhancer.should_trigger_ai(manual_results, request.log_content)
+            logger.info(f"[{request_id}] AI触发判断: {trigger_ai}")
 
             if trigger_ai or request.mode == "ai":
+                # 记录AI请求
+                ai_logger.log_request(
+                    request_id=request_id,
+                    model=request.openai_model,
+                    prompt=request.log_content[:5000],
+                    temperature=0.3,
+                    max_tokens=2048,
+                    mode=request.mode,
+                    trigger_reason="manual_mode" if request.mode == "ai" else "fallback"
+                )
+
+                ai_start_time = time.time()
                 ai_result = ai_enhancer.extract_sql(request.log_content)
+                ai_latency_ms = (time.time() - ai_start_time) * 1000
+
+                ai_raw_response = str(ai_result)
+
+                # 记录AI响应
+                ai_logger.log_response(
+                    request_id=request_id,
+                    success=ai_result.get('success', False),
+                    response_content=ai_raw_response[:2000],
+                    usage=ai_result.get('usage'),
+                    latency_ms=ai_latency_ms,
+                    error=ai_result.get('error')
+                )
+
+                logger.info(f"[{request_id}] AI提取完成: {len(ai_result.get('sql_list', []))} 条, 耗时: {ai_latency_ms:.2f}ms")
 
                 if ai_result.get('success') and ai_result.get('sql_list'):
                     param_mapper = ParamMapper(request.param_prefix)
@@ -115,6 +158,13 @@ async def parse_log(request: ParseRequest):
                             'confidence': item.get('confidence', 0.0)
                         })
 
+                    # 记录解析后的结果
+                    ai_logger.log_parsed_result(
+                        request_id=request_id,
+                        sql_count=len(ai_results),
+                        sql_list=ai_result.get('sql_list', [])
+                    )
+
         if request.mode == "ai":
             results = ai_results if ai_results else manual_results
         else:
@@ -130,16 +180,21 @@ async def parse_log(request: ParseRequest):
                          'confidence': r.get('confidence', 1.0)} for r in results]
         })
 
+        total_time = time.time() - start_time
+        logger.info(f"[{request_id}] 解析成功! 提取SQL: {len(results)} 条, AI触发: {trigger_ai}, AI提取: {len(ai_results)} 条, 总耗时: {total_time:.3f}s")
+
         return JSONResponse({
             'success': True,
             'count': len(results),
             'results': results,
             'ai_triggered': trigger_ai,
             'ai_count': len(ai_results),
-            'validation': validation_report
+            'validation': validation_report,
+            'request_id': request_id
         })
 
     except Exception as e:
+        logger.error(f"[{request_id}] 解析失败: {str(e)}", exc_info=True)
         raise HTTPException(status_code=500, detail=str(e))
 
 

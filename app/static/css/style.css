@@ -155,6 +155,40 @@ body {
     border-bottom: 1px solid #f1f5f9;
 }
 
+.config-actions {
+    display: flex;
+    gap: 10px;
+    padding: 15px 20px;
+    border-top: 1px solid #e2e8f0;
+    margin-top: 10px;
+}
+
+.config-actions .btn {
+    flex: 1;
+    justify-content: center;
+}
+
+.save-status {
+    padding: 0 20px 10px;
+    font-size: 12px;
+    text-align: center;
+    opacity: 0;
+    transition: opacity 0.3s;
+    min-height: 20px;
+}
+
+.save-status.show {
+    opacity: 1;
+}
+
+.save-status.success {
+    color: #059669;
+}
+
+.save-status.error {
+    color: #dc2626;
+}
+
 .config-item {
     flex: 1;
     min-width: 100px;
@@ -217,6 +251,16 @@ body {
 
 .btn-secondary:hover {
     background: #e2e8f0;
+}
+
+.btn-success {
+    background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+    color: white;
+}
+
+.btn-success:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 4px 12px rgba(16, 185, 129, 0.4);
 }
 
 .btn-small {
