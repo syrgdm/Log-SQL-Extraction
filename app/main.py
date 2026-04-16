@@ -18,6 +18,8 @@ from .modules.prefix_filter import PrefixFilter
 from .modules.sql_extractor import SQLExtractor
 from .modules.param_mapper import ParamMapper
 from .modules.ai_client import AIClient
+from .modules.ai_enhancer import AIEnhancer
+from .modules.result_validator import ResultValidator
 from .modules.file_processor import FileProcessor
 
 load_dotenv()
@@ -69,46 +71,72 @@ async def index():
 async def parse_log(request: ParseRequest):
     """
     核心接口：解析日志提取SQL
+    双引擎策略：规则优先 + AI增强 + AI兜底
     """
     try:
-        results = []
+        validator = ResultValidator()
 
-        if request.mode == "ai" and request.openai_api_key:
-            ai_client = AIClient(
+        manual_results = await _manual_parse(request)
+
+        trigger_ai = False
+        ai_results = []
+
+        if request.enable_ai_fallback and request.openai_api_key:
+            ai_enhancer = AIEnhancer(
                 api_key=request.openai_api_key,
                 base_url=request.openai_base_url,
                 model=request.openai_model
             )
-            ai_result = ai_client.extract_sql(request.log_content)
 
-            if ai_result.get('success') and ai_result.get('results'):
-                param_mapper = ParamMapper(request.param_prefix)
-                for item in ai_result['results']:
-                    params = item.get('params', [])
-                    replaced = param_mapper.replace_params(
-                        item['sql'], params, request.enable_param_replace
-                    )
-                    results.append({
-                        'sql': replaced['sql'],
-                        'original_sql': item['sql'],
-                        'type': item.get('type', 'AI Extracted'),
-                        'params': params,
-                        'formatted': SQLExtractor.format_sql(replaced['sql']),
-                        'param_count_match': replaced['param_count_match']
-                    })
+            trigger_ai = ai_enhancer.should_trigger_ai(manual_results, request.log_content)
 
-            elif request.enable_ai_fallback or not ai_result.get('success'):
-                results = await _manual_parse(request)
+            if trigger_ai or request.mode == "ai":
+                ai_result = ai_enhancer.extract_sql(request.log_content)
+
+                if ai_result.get('success') and ai_result.get('sql_list'):
+                    param_mapper = ParamMapper(request.param_prefix)
+
+                    for item in ai_result['sql_list']:
+                        params = item.get('params', [])
+                        raw_sql = item.get('raw_sql', '')
+
+                        replaced = param_mapper.replace_params(
+                            raw_sql, params, request.enable_param_replace
+                        )
+
+                        ai_results.append({
+                            'sql': item.get('final_sql', replaced['sql']),
+                            'original_sql': raw_sql,
+                            'type': 'AI Enhanced',
+                            'params': params,
+                            'formatted': SQLExtractor.format_sql(replaced['sql']),
+                            'param_count_match': replaced['param_count_match'],
+                            'complete': item.get('complete', True),
+                            'confidence': item.get('confidence', 0.0)
+                        })
+
+        if request.mode == "ai":
+            results = ai_results if ai_results else manual_results
         else:
-            results = await _manual_parse(request)
+            results = _merge_manual_ai_results(manual_results, ai_results)
 
         if request.enable_deduplicate:
             results = _deduplicate_results(results)
 
+        validation_report = validator.full_validate({
+            'success': True,
+            'sql_list': [{'raw_sql': r['original_sql'], 'final_sql': r['sql'],
+                         'params': r['params'], 'complete': r.get('complete', True),
+                         'confidence': r.get('confidence', 1.0)} for r in results]
+        })
+
         return JSONResponse({
             'success': True,
             'count': len(results),
-            'results': results
+            'results': results,
+            'ai_triggered': trigger_ai,
+            'ai_count': len(ai_results),
+            'validation': validation_report
         })
 
     except Exception as e:
@@ -150,6 +178,29 @@ async def _manual_parse(request: ParseRequest) -> List[Dict]:
         })
 
     return results
+
+
+def _merge_manual_ai_results(manual_results: List[Dict], ai_results: List[Dict]) -> List[Dict]:
+    """
+    合并规则模式和AI模式的结果
+    优先使用规则模式的完整SQL，AI模式补充规则未识别的SQL
+    """
+    seen_sqls = set()
+    merged = []
+
+    for r in manual_results:
+        sql_norm = ' '.join(r['sql'].lower().split())
+        if sql_norm and sql_norm not in seen_sqls:
+            seen_sqls.add(sql_norm)
+            merged.append(r)
+
+    for r in ai_results:
+        sql_norm = ' '.join(r['sql'].lower().split())
+        if sql_norm and sql_norm not in seen_sqls:
+            seen_sqls.add(sql_norm)
+            merged.append(r)
+
+    return merged
 
 
 def _deduplicate_results(results: List[Dict]) -> List[Dict]:
