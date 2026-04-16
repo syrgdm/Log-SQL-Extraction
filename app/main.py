@@ -3,6 +3,11 @@ FastAPI主服务
 整合所有模块，提供REST接口
 """
 import os
+import sys
+import time
+import uuid
+import logging
+from datetime import datetime
 from dotenv import load_dotenv
 from fastapi import FastAPI, File, UploadFile, HTTPException, Form
 from fastapi.staticfiles import StaticFiles
@@ -23,6 +28,65 @@ from .modules.result_validator import ResultValidator
 from .modules.file_processor import FileProcessor
 
 load_dotenv()
+
+
+def setup_logging():
+    """
+    配置日志系统
+    支持文件路径配置、日志级别配置、大模型请求响应完整记录
+    """
+    log_file_path = os.getenv("LOG_FILE_PATH", "logs/app.log")
+    log_level = os.getenv("LOG_LEVEL", "INFO").upper()
+    ai_log_enabled = os.getenv("AI_REQUEST_LOG_ENABLED", "true").lower() == "true"
+
+    os.makedirs(os.path.dirname(log_file_path), exist_ok=True)
+
+    level_map = {
+        "DEBUG": logging.DEBUG,
+        "INFO": logging.INFO,
+        "WARNING": logging.WARNING,
+        "ERROR": logging.ERROR
+    }
+    level = level_map.get(log_level, logging.INFO)
+
+    log_format = logging.Formatter(
+        "%(asctime)s - %(name)s - %(levelname)s - %(message)s",
+        datefmt="%Y-%m-%d %H:%M:%S"
+    )
+
+    root_logger = logging.getLogger()
+    root_logger.setLevel(level)
+
+    root_logger.handlers.clear()
+
+    console_handler = logging.StreamHandler(sys.stdout)
+    console_handler.setFormatter(log_format)
+    console_handler.setLevel(level)
+    root_logger.addHandler(console_handler)
+
+    file_handler = logging.FileHandler(log_file_path, encoding="utf-8")
+    file_handler.setFormatter(log_format)
+    file_handler.setLevel(level)
+    root_logger.addHandler(file_handler)
+
+    ai_logger = logging.getLogger("ai_request")
+    ai_logger.setLevel(logging.INFO)
+    ai_logger.propagate = False
+
+    if ai_log_enabled:
+        ai_file_path = os.path.join(os.path.dirname(log_file_path), "ai_requests.log")
+        ai_file_handler = logging.FileHandler(ai_file_path, encoding="utf-8")
+        ai_file_handler.setFormatter(log_format)
+        ai_file_handler.setLevel(logging.INFO)
+        ai_logger.addHandler(ai_file_handler)
+        ai_logger.addHandler(console_handler)
+
+        logging.info(f"AI请求日志已启用，文件路径: {ai_file_path}")
+
+    logging.info(f"日志系统初始化完成，主日志文件: {log_file_path}, 级别: {log_level}")
+
+
+setup_logging()
 
 app = FastAPI(title="日志SQL提取工具")
 
@@ -73,6 +137,12 @@ async def parse_log(request: ParseRequest):
     核心接口：解析日志提取SQL
     双引擎策略：规则优先 + AI增强 + AI兜底
     """
+    request_id = str(uuid.uuid4())[:8]
+    start_time = time.time()
+
+    logging.info(f"[{request_id}] 收到解析请求，模式: {request.mode}, 日志长度: {len(request.log_content)} 字符")
+    logging.debug(f"[{request_id}] 请求配置: match_prefixes={request.match_prefixes}, enable_ai_fallback={request.enable_ai_fallback}")
+
     try:
         validator = ResultValidator()
 
@@ -130,6 +200,9 @@ async def parse_log(request: ParseRequest):
                          'confidence': r.get('confidence', 1.0)} for r in results]
         })
 
+        total_elapsed = round(time.time() - start_time, 3)
+        logging.info(f"[{request_id}] 解析成功! 提取SQL: {len(results)} 条, AI触发: {trigger_ai}, AI提取: {len(ai_results)} 条, 总耗时: {total_elapsed}s")
+
         return JSONResponse({
             'success': True,
             'count': len(results),
@@ -140,6 +213,9 @@ async def parse_log(request: ParseRequest):
         })
 
     except Exception as e:
+        total_elapsed = round(time.time() - start_time, 3)
+        error_msg = str(e)
+        logging.error(f"[{request_id}] 解析失败! 错误: {error_msg}, 总耗时: {total_elapsed}s", exc_info=True)
         raise HTTPException(status_code=500, detail=str(e))
 
 

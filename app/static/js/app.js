@@ -22,6 +22,7 @@ class LogSQLExtractor {
         document.getElementById('formatAllBtn').addEventListener('click', () => this.formatAll());
         document.getElementById('exportBtn').addEventListener('click', () => this.exportSQL());
         document.getElementById('clearAllBtn').addEventListener('click', () => this.clearAll());
+        document.getElementById('saveConfigBtn').addEventListener('click', () => this.saveConfig());
         document.getElementById('testConnectionBtn').addEventListener('click', () => this.testConnection());
 
         this.addConfigChangeListeners();
@@ -45,7 +46,7 @@ class LogSQLExtractor {
         document.getElementById('logInput').addEventListener('input', () => this.saveToLocalStorage());
     }
 
-    switchMode(mode) {
+    switchMode(mode, autoSave = true) {
         document.querySelectorAll('.mode-tab').forEach(tab => {
             tab.classList.toggle('active', tab.dataset.mode === mode);
         });
@@ -53,7 +54,9 @@ class LogSQLExtractor {
         document.getElementById('manualConfig').style.display = mode === 'manual' ? 'block' : 'none';
         document.getElementById('aiConfig').style.display = mode === 'ai' ? 'block' : 'none';
 
-        this.saveToLocalStorage();
+        if (autoSave) {
+            this.saveToLocalStorage();
+        }
     }
 
     getCurrentMode() {
@@ -267,6 +270,11 @@ class LogSQLExtractor {
         this.showToast('已清空', 'success');
     }
 
+    saveConfig() {
+        this.saveToLocalStorage();
+        this.showToast('✅ 配置已保存到本地', 'success');
+    }
+
     async testConnection() {
         const apiKey = document.getElementById('openaiApiKey').value;
         const baseUrl = document.getElementById('openaiBaseUrl').value;
@@ -330,7 +338,7 @@ class LogSQLExtractor {
 
             if (data.config) {
                 const c = data.config;
-                if (c.mode) this.switchMode(c.mode);
+
                 if (c.matchPrefixes) document.getElementById('matchPrefixes').value = c.matchPrefixes;
                 if (c.sqlStartPrefix !== undefined) document.getElementById('sqlStartPrefix').value = c.sqlStartPrefix;
                 if (c.paramPrefix !== undefined) document.getElementById('paramPrefix').value = c.paramPrefix;
@@ -341,6 +349,8 @@ class LogSQLExtractor {
                 if (c.openaiApiKey) document.getElementById('openaiApiKey').value = c.openaiApiKey;
                 if (c.openaiBaseUrl) document.getElementById('openaiBaseUrl').value = c.openaiBaseUrl;
                 if (c.openaiModel) document.getElementById('openaiModel').value = c.openaiModel;
+
+                if (c.mode) this.switchMode(c.mode, false);
             }
 
             if (data.results && data.results.length > 0) {
