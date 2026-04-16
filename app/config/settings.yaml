@@ -1,0 +1,37 @@
+# 应用配置文件
+# 用于配置日志文件路径和其他设置
+
+# 日志配置
+logging:
+  # 日志目录（相对路径或绝对路径）
+  log_dir: logs
+
+  # 应用日志文件名
+  app_log_file: app.log
+
+  # AI请求日志文件名
+  ai_request_log_file: ai_requests.log
+
+  # AI响应日志文件名
+  ai_response_log_file: ai_responses.log
+
+  # 日志级别: DEBUG, INFO, WARNING, ERROR, CRITICAL
+  log_level: INFO
+
+  # 日志格式
+  log_format: "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
+
+  # 单个日志文件最大大小（字节）
+  log_max_bytes: 10485760  # 10MB
+
+  # 日志文件备份数量
+  log_backup_count: 5
+
+  # 是否启用AI日志记录
+  ai_log_enabled: true
+
+  # 是否记录AI请求体
+  ai_log_request_body: true
+
+  # 是否记录AI响应体
+  ai_log_response_body: true
