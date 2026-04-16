@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>日志SQL提取工具</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+    <div class="app-container">
+        <!-- 头部 -->
+        <header class="app-header">
+            <h1>日志SQL提取工具</h1>
+            <p class="subtitle">支持ShardingSphere日志 | AI智能提取 | 规则模式</p>
+        </header>
+
+        <!-- 主内容区 - 三栏布局 -->
+        <main class="main-content">
+            <!-- 左侧：输入区 -->
+            <section class="panel input-panel">
+                <div class="panel-header">
+                    <h2>输入区</h2>
+                    <div class="panel-actions">
+                        <button id="clearInputBtn" class="btn btn-secondary btn-sm">清空</button>
+                        <button id="loadHistoryBtn" class="btn btn-secondary btn-sm">历史记录</button>
+                    </div>
+                </div>
+                <div class="panel-body">
+                    <!-- 文件上传 -->
+                    <div class="upload-area" id="uploadArea">
+                        <input type="file" id="fileInput" accept=".txt,.log" hidden>
+                        <div class="upload-placeholder">
+                            <span class="upload-icon">📁</span>
+                            <p>点击或拖拽文件到此处上传</p>
+                            <p class="upload-hint">支持 .txt / .log 文件，最大 100MB</p>
+                        </div>
+                        <div class="upload-info" id="uploadInfo" style="display: none;">
+                            <span id="fileName"></span>
+                            <span id="fileSize"></span>
+                            <button id="removeFileBtn" class="btn btn-sm btn-danger">移除</button>
+                        </div>
+                    </div>
+
+                    <!-- 编码选择 -->
+                    <div class="form-group">
+                        <label for="encoding">文件编码</label>
+                        <select id="encoding" class="form-control">
+                            <option value="utf-8">UTF-8</option>
+                            <option value="gbk">GBK</option>
+                        </select>
+                    </div>
+
+                    <!-- 文本输入 -->
+                    <div class="form-group">
+                        <label for="logInput">日志内容</label>
+                        <textarea 
+                            id="logInput" 
+                            class="form-control log-textarea" 
+                            placeholder="粘贴日志内容...&#10;&#10;示例：&#10;2024-01-15 10:30:45.123 [main] INFO  c.a.s.ShardingSphere - Logic SQL: SELECT * FROM user WHERE id = ?&#10;::: [1]&#10;2024-01-15 10:30:45.125 [main] INFO  c.a.s.ShardingSphere - Actual SQL: ds0 ::: SELECT * FROM user_0 WHERE id = ?&#10;::: [1]"
+                        ></textarea>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 中间：配置区 -->
+            <section class="panel config-panel">
+                <div class="panel-header">
+                    <h2>配置区</h2>
+                </div>
+                <div class="panel-body">
+                    <!-- 模式选择 -->
+                    <div class="form-group">
+                        <label>提取模式</label>
+                        <div class="mode-switch">
+                            <button id="ruleModeBtn" class="mode-btn active">规则模式</button>
+                            <button id="aiModeBtn" class="mode-btn">AI模式</button>
+                        </div>
+                    </div>
+
+                    <!-- AI配置（默认隐藏） -->
+                    <div id="aiConfig" class="config-section" style="display: none;">
+                        <h3>AI配置</h3>
+                        <div class="form-group">
+                            <label for="apiKey">API Key</label>
+                            <input type="password" id="apiKey" class="form-control" placeholder="sk-...">
+                        </div>
+                        <div class="form-group">
+                            <label for="baseUrl">API Base URL</label>
+                            <input type="text" id="baseUrl" class="form-control" placeholder="https://api.openai.com/v1" value="https://api.openai.com/v1">
+                        </div>
+                        <div class="form-group">
+                            <label for="model">模型</label>
+                            <input type="text" id="model" class="form-control" placeholder="gpt-3.5-turbo" value="gpt-3.5-turbo">
+                        </div>
+                        <div class="form-group">
+                            <label for="temperature">Temperature</label>
+                            <input type="range" id="temperature" min="0" max="2" step="0.1" value="0.3">
+                            <span id="temperatureValue">0.3</span>
+                        </div>
+                        <div class="form-group">
+                            <label>
+                                <input type="checkbox" id="fallbackToRules" checked>
+                                AI失败时降级到规则模式
+                            </label>
+                        </div>
+                    </div>
+
+                    <!-- 规则配置 -->
+                    <div id="ruleConfig" class="config-section">
+                        <h3>规则配置</h3>
+                        
+                        <!-- 匹配前缀集合（核心功能） -->
+                        <div class="form-group">
+                            <label for="matchPrefixes">
+                                匹配前缀集合
+                                <span class="tooltip" title="用于筛选包含这些前缀的日志片段，多个前缀用逗号分隔">?</span>
+                            </label>
+                            <input 
+                                type="text" 
+                                id="matchPrefixes" 
+                                class="form-control" 
+                                placeholder="Logic SQL:, Actual SQL:"
+                                value="Logic SQL:, Actual SQL:"
+                            >
+                            <p class="form-hint">多个前缀用逗号分隔，仅处理包含任一前缀的日志行</p>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="sqlStartPrefix">SQL开始前缀</label>
+                            <input 
+                                type="text" 
+                                id="sqlStartPrefix" 
+                                class="form-control" 
+                                placeholder="Logic SQL:, Actual SQL:"
+                                value="Logic SQL:, Actual SQL:"
+                            >
+                        </div>
+
+                        <div class="form-group">
+                            <label for="paramPrefix">参数前缀</label>
+                            <input 
+                                type="text" 
+                                id="paramPrefix" 
+                                class="form-control" 
+                                placeholder=":::"
+                                value=":::"
+                            >
+                        </div>
+
+                        <div class="form-group">
+                            <label for="filterWords">冗余过滤词</label>
+                            <input 
+                                type="text" 
+                                id="filterWords" 
+                                class="form-control" 
+                                placeholder="多个词用逗号分隔"
+                            >
+                        </div>
+
+                        <!-- 开关选项 -->
+                        <div class="form-group checkbox-group">
+                            <label>
+                                <input type="checkbox" id="enableParamReplace" checked>
+                                启用参数替换
+                            </label>
+                        </div>
+                        <div class="form-group checkbox-group">
+                            <label>
+                                <input type="checkbox" id="enableDedup">
+                                启用去重
+                            </label>
+                        </div>
+                        <div class="form-group checkbox-group">
+                            <label>
+                                <input type="checkbox" id="enableFormat" checked>
+                                启用SQL格式化
+                            </label>
+                        </div>
+                    </div>
+
+                    <!-- 提取按钮 -->
+                    <div class="action-buttons">
+                        <button id="extractBtn" class="btn btn-primary btn-lg">
+                            <span class="btn-icon">🔍</span>
+                            提取SQL
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 右侧：输出区 -->
+            <section class="panel output-panel">
+                <div class="panel-header">
+                    <h2>输出区</h2>
+                    <div class="panel-actions">
+                        <span id="resultStats" class="result-stats"></span>
+                        <button id="copyAllBtn" class="btn btn-secondary btn-sm" disabled>复制全部</button>
+                        <button id="exportBtn" class="btn btn-secondary btn-sm" disabled>导出.sql</button>
+                    </div>
+                </div>
+                <div class="panel-body">
+                    <!-- 结果列表 -->
+                    <div id="resultContainer" class="result-container">
+                        <div class="empty-state">
+                            <span class="empty-icon">📝</span>
+                            <p>提取结果将显示在这里</p>
+                        </div>
+                    </div>
+                </div>
+            </section>
+        </main>
+
+        <!-- 底部状态栏 -->
+        <footer class="app-footer">
+            <div class="status-bar">
+                <span id="statusMessage" class="status-message">就绪</span>
+                <span id="processingTime" class="processing-time"></span>
+            </div>
+        </footer>
+    </div>
+
+    <!-- 历史记录弹窗 -->
+    <div id="historyModal" class="modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3>历史记录</h3>
+                <button class="modal-close">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div id="historyList" class="history-list"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 加载遮罩 -->
+    <div id="loadingOverlay" class="loading-overlay" style="display: none;">
+        <div class="loading-spinner"></div>
+        <p>正在处理...</p>
+    </div>
+
+    <script src="/static/js/app.js"></script>
+</body>
+</html>
