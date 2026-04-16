@@ -5,14 +5,19 @@ AI客户端模块
 - 限流 + 超时 + 重试机制
 - 自动降级到规则模式
 - Prompt Injection防护
+- 完整请求响应日志记录
 """
 import json
 import time
 import re
+import logging
+import uuid
 from typing import List, Dict, Any, Optional
 import requests
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
+
+ai_logger = logging.getLogger("ai_request")
 
 
 class AIClient:
@@ -124,68 +129,113 @@ class AIClient:
         Returns:
             AI提取结果
         """
+        request_id = str(uuid.uuid4())[:8]
+        start_time = time.time()
+
+        ai_logger.info(f"[{request_id}] 开始AI提取请求")
+        ai_logger.info(f"[{request_id}] 模型配置: model={self.model}, base_url={self.base_url}, temperature={self.temperature}")
+
         if not self.api_key:
+            error_msg = 'API Key not configured'
+            ai_logger.error(f"[{request_id}] 请求失败: {error_msg}")
             return {
                 'success': False,
-                'error': 'API Key not configured',
+                'error': error_msg,
                 'fallback': True,
                 'results': []
             }
 
         if not log_content or not log_content.strip():
+            ai_logger.info(f"[{request_id}] 日志内容为空，直接返回")
             return {'success': True, 'results': []}
+
+        ai_logger.info(f"[{request_id}] 输入日志长度: {len(log_content)} 字符")
 
         try:
             self._check_rate_limit()
 
             sanitized_content = self._sanitize_prompt(log_content)
 
+            request_payload = {
+                "model": self.model,
+                "temperature": self.temperature,
+                "max_tokens": self.max_tokens,
+                "messages": [
+                    {"role": "system", "content": self.SYSTEM_PROMPT},
+                    {"role": "user", "content": f"请提取以下日志中的SQL语句：\n{sanitized_content}"}
+                ],
+                "response_format": {"type": "json_object"}
+            }
+
+            ai_logger.debug(f"[{request_id}] 请求Payload: {json.dumps(request_payload, ensure_ascii=False)}")
+
+            api_start_time = time.time()
             response = self.session.post(
                 f"{self.base_url}/chat/completions",
                 headers={
                     "Authorization": f"Bearer {self.api_key}",
                     "Content-Type": "application/json"
                 },
-                json={
-                    "model": self.model,
-                    "temperature": self.temperature,
-                    "max_tokens": self.max_tokens,
-                    "messages": [
-                        {"role": "system", "content": self.SYSTEM_PROMPT},
-                        {"role": "user", "content": f"请提取以下日志中的SQL语句：\n{sanitized_content}"}
-                    ],
-                    "response_format": {"type": "json_object"}
-                },
+                json=request_payload,
                 timeout=self.timeout
             )
 
+            api_elapsed = round(time.time() - api_start_time, 3)
+            ai_logger.info(f"[{request_id}] API响应状态码: {response.status_code}, 耗时: {api_elapsed}s")
+
             response.raise_for_status()
             data = response.json()
+
+            usage = data.get('usage', {})
+            ai_logger.info(f"[{request_id}] Token用量: {json.dumps(usage, ensure_ascii=False)}")
+
             content = data['choices'][0]['message']['content']
+            ai_logger.debug(f"[{request_id}] 原始响应内容: {content}")
 
             result = json.loads(content)
             result['fallback'] = False
+
+            sql_count = len(result.get('results', [])) if result.get('success') else 0
+            total_elapsed = round(time.time() - start_time, 3)
+
+            ai_logger.info(f"[{request_id}] 请求成功! 提取到 {sql_count} 条SQL，总耗时: {total_elapsed}s")
+
             return result
 
         except Exception as e:
-            # AI调用失败时自动降级
+            error_msg = str(e)
+            total_elapsed = round(time.time() - start_time, 3)
+            ai_logger.error(f"[{request_id}] 请求异常: {error_msg}, 总耗时: {total_elapsed}s", exc_info=True)
+
             return {
                 'success': False,
-                'error': str(e),
+                'error': error_msg,
                 'fallback': True,
                 'results': []
             }
 
     def test_connection(self) -> Dict[str, Any]:
         """测试API连接"""
+        request_id = str(uuid.uuid4())[:8]
+        ai_logger.info(f"[{request_id}] 开始测试API连接，base_url={self.base_url}")
+
         try:
             self._check_rate_limit()
+            start_time = time.time()
+
             response = self.session.get(
                 f"{self.base_url}/models",
                 headers={"Authorization": f"Bearer {self.api_key}"},
                 timeout=10
             )
+
+            elapsed = round(time.time() - start_time, 3)
+            ai_logger.info(f"[{request_id}] 连接测试响应状态码: {response.status_code}, 耗时: {elapsed}s")
+
             response.raise_for_status()
+            ai_logger.info(f"[{request_id}] API连接测试成功!")
             return {'success': True, 'message': 'API connection successful'}
         except Exception as e:
+            error_msg = str(e)
+            ai_logger.error(f"[{request_id}] API连接测试失败: {error_msg}", exc_info=True)
             return {'success': False, 'error': str(e)}
